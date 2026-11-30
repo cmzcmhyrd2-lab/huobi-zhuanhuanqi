@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>货币转换器</title>
+  <meta name="description" content="轻量级 iPhone 实时汇率换算小工具，支持多币种互转、算式计算与离线缓存。" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="货币转换器" />
+  <meta name="theme-color" content="#f5f6f4" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#101413" media="(prefers-color-scheme: dark)" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-180.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+  <style>
+    :root {
+      --bg: #f4f5f2;
+      --surface: #ffffff;
+      --surface-subtle: #ecefe9;
+      --surface-key: #ffffff;
+      --surface-key-alt: #e6ebe6;
+      --border: rgba(15, 35, 28, 0.09);
+      --text: #111c18;
+      --text-secondary: #5c6d66;
+      --accent: #0d7c66;
+      --accent-soft: rgba(13, 124, 102, 0.11);
+      --accent-text: #ffffff;
+      --danger: #c43d32;
+      --shadow: 0 2px 10px rgba(17, 28, 24, 0.05);
+      --radius-lg: 20px;
+      --radius-md: 14px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0f1412;
+        --surface: #18201d;
+        --surface-subtle: #202a26;
+        --surface-key: #1d2622;
+        --surface-key-alt: #25312c;
+        --border: rgba(230, 245, 238, 0.09);
+        --text: #eef4f1;
+        --text-secondary: #8ea199;
+        --accent: #18a589;
+        --accent-soft: rgba(24, 165, 137, 0.16);
+        --accent-text: #071914;
+        --danger: #ef6b61;
+        --shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0f1412;
+      --surface: #18201d;
+      --surface-subtle: #202a26;
+      --surface-key: #1d2622;
+      --surface-key-alt: #25312c;
+      --border: rgba(230, 245, 238, 0.09);
+      --text: #eef4f1;
+      --text-secondary: #8ea199;
+      --accent: #18a589;
+      --accent-soft: rgba(24, 165, 137, 0.16);
+      --accent-text: #071914;
+      --danger: #ef6b61;
+      --shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+    }
+
+    .app {
+      max-width: 440px;
+      margin: 0 auto;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      padding: calc(env(safe-area-inset-top, 12px) + 10px) 16px calc(env(safe-area-inset-bottom, 12px) + 12px);
+      gap: 12px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 2px 0;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .rate-status {
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .dot.offline {
+      background: #d9822b;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.92);
+      background: var(--surface-subtle);
+    }
+
+    .spin {
+      animation: spin 0.75s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Converter Cards */
+    .converter-stack {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .currency-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: border-color 0.15s ease;
+    }
+
+    .currency-card.active {
+      border-color: var(--accent);
+    }
+
+    .curr-select-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border: none;
+      background: transparent;
+      padding: 4px 6px 4px 0;
+      color: var(--text);
+      cursor: pointer;
+      text-align: left;
+      flex-shrink: 0;
+      border-radius: 10px;
+    }
+
+    .curr-select-btn:active {
+      background: var(--surface-subtle);
+    }
+
+    .flag {
+      font-size: 26px;
+      line-height: 1;
+    }
+
+    .curr-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .curr-code-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .curr-name {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .amount-box {
+      flex: 1;
+      min-width: 0;
+      text-align: right;
+      cursor: pointer;
+    }
+
+    .expr-line {
+      font-size: 12px;
+      color: var(--text-secondary);
+      min-height: 16px;
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .amount-value {
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.15;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .amount-value.target {
+      color: var(--accent);
+    }
+
+    .unit-rate-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 4px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .copy-pill {
+      border: none;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .copy-pill:active {
+      transform: scale(0.95);
+    }
+
+    .swap-btn {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 2px solid var(--bg);
+      background: var(--accent);
+      color: var(--accent-text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 2;
+      box-shadow: 0 3px 10px rgba(13, 124, 102, 0.28);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .swap-btn:active {
+      transform: translate(-50%, -50%) scale(0.9) rotate(180deg);
+    }
+
+    /* Quick Multi-currency strip */
+    .quick-list {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .quick-chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      cursor: pointer;
+      text-align: left;
+      transition: transform 0.1s ease, border-color 0.15s ease;
+    }
+
+    .quick-chip:active {
+      transform: scale(0.96);
+    }
+
+    .quick-chip.selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .quick-chip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .quick-chip-val {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Quick Preset Amounts */
+    .preset-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .preset-row::-webkit-scrollbar {
+      display: none;
+    }
+
+    .preset-btn {
+      flex: 1;
+      min-width: 54px;
+      padding: 7px 8px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+    }
+
+    .preset-btn:active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    /* Calculator Keypad */
+    .keypad {
+      margin-top: auto;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .key {
+      height: 54px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface-key);
+      color: var(--text);
+      font-size: 22px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      transition: transform 0.08s ease, background 0.1s ease;
+    }
+
+    .key:active {
+      transform: scale(0.94);
+      background: var(--surface-subtle);
+    }
+
+    .key.op {
+      background: var(--surface-key-alt);
+      color: var(--accent);
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    .key.clear {
+      background: var(--surface-key-alt);
+      color: var(--danger);
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .key.eq {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: transparent;
+      font-size: 24px;
+    }
+
+    /* Safari Install Tip */
+    .install-tip {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    .install-tip strong {
+      color: var(--text);
+    }
+
+    .install-close {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 16px;
+      padding: 2px 6px;
+      cursor: pointer;
+    }
+
+    /* Bottom Sheet Picker */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 50;
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .sheet {
+      width: 100%;
+      max-width: 440px;
+      max-height: 78dvh;
+      background: var(--surface);
+      border-radius: 24px 24px 0 0;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 16px calc(env(safe-area-inset-bottom, 14px) + 12px);
+      animation: slideUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes slideUp {
+      from { transform: translateY(40px); opacity: 0.6; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    .sheet-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--border);
+      margin: 0 auto 12px;
+    }
+
+    .sheet-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .sheet-title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .sheet-close {
+      border: none;
+      background: var(--surface-subtle);
+      color: var(--text);
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+      margin-bottom: 10px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .search-input:focus {
+      border-color: var(--accent);
+    }
+
+    .curr-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .curr-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 12px;
+      border-radius: 12px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .curr-item:active, .curr-item.current {
+      background: var(--accent-soft);
+    }
+
+    .curr-item-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .curr-item-code {
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .curr-item-name {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .curr-item-rate {
+      font-size: 13px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 12px) + 56px);
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: var(--text);
+      color: var(--bg);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      z-index: 80;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1>汇率换算</h1>
+        <div class="rate-status">
+          <span id="statusDot" class="dot"></span>
+          <span id="statusText">正在获取实时汇率…</span>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="refreshBtn" class="icon-btn" aria-label="刷新汇率" title="刷新汇率">
+          <svg id="refreshIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+        </button>
+        <button id="themeBtn" class="icon-btn" aria-label="切换深浅色" title="切换深浅色">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="converter-stack" aria-label="货币换算">
+      <div class="currency-card active">
+        <button id="fromPickerBtn" class="curr-select-btn" type="button">
+          <span id="fromFlag" class="flag">🇺🇸</span>
+          <span class="curr-meta">
+            <span class="curr-code-row">
+              <span id="fromCode">USD</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+            <span id="fromName" class="curr-name">美元</span>
+          </span>
+        </button>
+        <div class="amount-box" id="fromAmountBox">
+          <div id="exprPreview" class="expr-line"></div>
+          <div id="fromAmount" class="amount-value">100</div>
+        </div>
+      </div>
+
+      <button id="swapBtn" class="swap-btn" type="button" aria-label="互换币种">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 16V4m0 0L3 8m4-4l4 4" />
+          <path d="M17 8v12m0 0l4-4m-4 4l-4-4" />
+        </svg>
+      </button>
+
+      <div class="currency-card">
+        <button id="toPickerBtn" class="curr-select-btn" type="button">
+          <span id="toFlag" class="flag">🇨🇳</span>
+          <span class="curr-meta">
+            <span class="curr-code-row">
+              <span id="toCode">CNY</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+            <span id="toName" class="curr-name">人民币</span>
+          </span>
+        </button>
+        <div class="amount-box" id="toAmountBox" title="点击复制结果">
+          <div class="expr-line" id="toSymbolHint">点击复制</div>
+          <div id="toAmount" class="amount-value target">724.00</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="unit-rate-row">
+      <span id="unitRateText">1 USD = 7.2400 CNY</span>
+      <button id="copyBtn" class="copy-pill" type="button">复制结果</button>
+    </div>
+
+    <section class="quick-list" id="quickList" aria-label="常用币种速览"></section>
+
+    <section class="preset-row" aria-label="快捷金额">
+      <button class="preset-btn" data-preset="10" type="button">10</button>
+      <button class="preset-btn" data-preset="50" type="button">50</button>
+      <button class="preset-btn" data-preset="100" type="button">100</button>
+      <button class="preset-btn" data-preset="500" type="button">500</button>
+      <button class="preset-btn" data-preset="1000" type="button">1000</button>
+    </section>
+
+    <section class="keypad" aria-label="数字计算键盘">
+      <button class="key clear" data-key="C" type="button">C</button>
+      <button class="key op" data-key="BACK" type="button" aria-label="退格">⌫</button>
+      <button class="key op" data-key="/" type="button">÷</button>
+      <button class="key op" data-key="*" type="button">×</button>
+
+      <button class="key" data-key="7" type="button">7</button>
+      <button class="key" data-key="8" type="button">8</button>
+      <button class="key" data-key="9" type="button">9</button>
+      <button class="key op" data-key="-" type="button">−</button>
+
+      <button class="key" data-key="4" type="button">4</button>
+      <button class="key" data-key="5" type="button">5</button>
+      <button class="key" data-key="6" type="button">6</button>
+      <button class="key op" data-key="+" type="button">+</button>
+
+      <button class="key" data-key="1" type="button">1</button>
+      <button class="key" data-key="2" type="button">2</button>
+      <button class="key" data-key="3" type="button">3</button>
+      <button class="key eq" data-key="=" type="button" style="grid-row: span 2; height: auto;">=</button>
+
+      <button class="key" data-key="00" type="button">00</button>
+      <button class="key" data-key="0" type="button">0</button>
+      <button class="key" data-key="." type="button">.</button>
+    </section>
+
+    <aside id="installTip" class="install-tip">
+      <span>在 Safari 点底部 <strong>「分享」→「添加到主屏幕」</strong>，即可像原生 App 一样安装到 iPhone 桌面。</span>
+      <button id="installClose" class="install-close" type="button" aria-label="关闭提示">×</button>
+    </aside>
+  </main>
+
+  <div id="pickerModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <span id="sheetTitle" class="sheet-title">选择币种</span>
+        <button id="sheetClose" class="sheet-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <input id="searchInput" class="search-input" type="search" placeholder="搜索币种代码或中文名（如 JPY / 日元）" autocomplete="off" />
+      <div id="currList" class="curr-list"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const CURRENCIES = [
+      { code: "CNY", name: "人民币", flag: "🇨🇳", symbol: "¥" },
+      { code: "USD", name: "美元", flag: "🇺🇸", symbol: "$" },
+      { code: "JPY", name: "日元", flag: "🇯🇵", symbol: "¥" },
+      { code: "HKD", name: "港币", flag: "🇭🇰", symbol: "HK$" },
+      { code: "EUR", name: "欧元", flag: "🇪🇺", symbol: "€" },
+      { code: "GBP", name: "英镑", flag: "🇬🇧", symbol: "£" },
+      { code: "KRW", name: "韩元", flag: "🇰🇷", symbol: "₩" },
+      { code: "TWD", name: "新台币", flag: "🇹🇼", symbol: "NT$" },
+      { code: "AUD", name: "澳元", flag: "🇦🇺", symbol: "A$" },
+      { code: "CAD", name: "加元", flag: "🇨🇦", symbol: "C$" },
+      { code: "SGD", name: "新加坡元", flag: "🇸🇬", symbol: "S$" },
+      { code: "THB", name: "泰铢", flag: "🇹🇭", symbol: "฿" },
+      { code: "MYR", name: "马来西亚林吉特", flag: "🇲🇾", symbol: "RM" },
+      { code: "CHF", name: "瑞士法郎", flag: "🇨🇭", symbol: "CHF" },
+      { code: "NZD", name: "新西兰元", flag: "🇳🇿", symbol: "NZ$" },
+      { code: "MOP", name: "澳门元", flag: "🇲🇴", symbol: "MOP$" },
+      { code: "VND", name: "越南盾", flag: "🇻🇳", symbol: "₫" },
+      { code: "PHP", name: "菲律宾比索", flag: "🇵🇭", symbol: "₱" },
+      { code: "IDR", name: "印尼盾", flag: "🇮🇩", symbol: "Rp" },
+      { code: "AED", name: "阿联酋迪拉姆", flag: "🇦🇪", symbol: "AED" },
+      { code: "INR", name: "印度卢比", flag: "🇮🇳", symbol: "₹" },
+      { code: "RUB", name: "俄罗斯卢布", flag: "🇷🇺", symbol: "₽" },
+      { code: "TRY", name: "土耳其里拉", flag: "🇹🇷", symbol: "₺" },
+      { code: "BRL", name: "巴西雷亚尔", flag: "🇧🇷", symbol: "R$" }
+    ];
+
+    const FALLBACK_RATES = {
+      USD: 1, CNY: 7.24, JPY: 154.2, HKD: 7.78, EUR: 0.94, GBP: 0.79,
+      KRW: 1395, TWD: 32.4, AUD: 1.53, CAD: 1.40, SGD: 1.34, THB: 34.6,
+      MYR: 4.45, CHF: 0.88, NZD: 1.69, MOP: 8.01, VND: 25400, PHP: 58.6,
+      IDR: 15850, AED: 3.6725, INR: 84.4, RUB: 99.5, TRY: 34.5, BRL: 5.78
+    };
+
+    const QUICK_POOL = ["CNY", "USD", "JPY", "HKD", "EUR", "GBP", "KRW", "TWD"];
+    const STORAGE_KEY = "fx_ios_tool_v1";
+
+    const state = {
+      from: "USD",
+      to: "CNY",
+      expr: "100",
+      rates: { ...FALLBACK_RATES },
+      updatedAt: null,
+      live: false,
+      pickerTarget: null
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function loadSaved() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (data.from && getCurr(data.from)) state.from = data.from;
+        if (data.to && getCurr(data.to)) state.to = data.to;
+        if (data.rates && typeof data.rates === "object") {
+          state.rates = { ...FALLBACK_RATES, ...data.rates };
+          state.updatedAt = data.updatedAt || null;
+          state.live = Boolean(data.updatedAt);
+        }
+        if (data.theme) {
+          document.documentElement.setAttribute("data-theme", data.theme);
+        }
+      } catch (_) {}
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          from: state.from,
+          to: state.to,
+          rates: state.rates,
+          updatedAt: state.updatedAt,
+          theme: document.documentElement.getAttribute("data-theme") || ""
+        }));
+      } catch (_) {}
+    }
+
+    function getCurr(code) {
+      return CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
+    }
+
+    function evalExpr(expr) {
+      const cleaned = expr.replace(/[^0-9+\-*/.]/g, "").replace(/[+\-*/.]+$/, "");
+      if (!cleaned) return 0;
+      try {
+        const val = Function('"use strict"; return (' + cleaned + ')')();
+        if (typeof val === "number" && Number.isFinite(val)) {
+          return Math.max(0, val);
+        }
+      } catch (_) {}
+      return 0;
+    }
+
+    function getRate(fromCode, toCode) {
+      const rFrom = state.rates[fromCode] || 1;
+      const rTo = state.rates[toCode] || 1;
+      return rTo / rFrom;
+    }
+
+    function formatMoney(num, code) {
+      const zeroDec = ["JPY", "KRW", "VND", "IDR"].includes(code);
+      const maxDigits = zeroDec ? (num < 10 ? 2 : 0) : (num < 1 && num > 0 ? 4 : 2);
+      const minDigits = zeroDec ? 0 : 2;
+      return new Intl.NumberFormat("zh-CN", {
+        minimumFractionDigits: minDigits,
+        maximumFractionDigits: maxDigits
+      }).format(num);
+    }
+
+    function formatExprDisplay(expr) {
+      return expr.replace(/\*/g, "×").replace(/\//g, "÷").replace(/-/g, "−");
+    }
+
+    function render() {
+      const fromC = getCurr(state.from);
+      const toC = getCurr(state.to);
+
+      $("fromFlag").textContent = fromC.flag;
+      $("fromCode").textContent = fromC.code;
+      $("fromName").textContent = fromC.name;
+
+      $("toFlag").textContent = toC.flag;
+      $("toCode").textContent = toC.code;
+      $("toName").textContent = toC.name;
+
+      const hasOp = /[+\-*/]/.test(state.expr.slice(1));
+      const numericVal = evalExpr(state.expr);
+
+      $("exprPreview").textContent = hasOp ? formatExprDisplay(state.expr) + " =" : "";
+      $("fromAmount").textContent = hasOp
+        ? new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 }).format(numericVal)
+        : formatExprDisplay(state.expr || "0");
+
+      const rate = getRate(state.from, state.to);
+      const converted = numericVal * rate;
+      $("toAmount").textContent = formatMoney(converted, state.to);
+
+      const rateStr = rate >= 100 ? rate.toFixed(2) : rate >= 1 ? rate.toFixed(4) : rate.toFixed(5);
+      $("unitRateText").textContent = `1 ${state.from} = ${rateStr} ${state.to}`;
+
+      const dot = $("statusDot");
+      const statusText = $("statusText");
+      if (state.live && state.updatedAt) {
+        dot.classList.remove("offline");
+        const d = new Date(state.updatedAt);
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        statusText.textContent = `实时汇率 · ${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm} 更新`;
+      } else {
+        dot.classList.add("offline");
+        statusText.textContent = "离线参考汇率 · 点右侧刷新";
+      }
+
+      renderQuickList(numericVal);
+    }
+
+    function renderQuickList(baseVal) {
+      const picks = QUICK_POOL.filter((c) => c !== state.from).slice(0, 3);
+      if (!picks.includes(state.to) && state.to !== state.from) {
+        picks[0] = state.to;
+      }
+      const container = $("quickList");
+      container.innerHTML = picks.map((code) => {
+        const c = getCurr(code);
+        const val = baseVal * getRate(state.from, code);
+        const isSel = code === state.to;
+        return `
+          <button class="quick-chip ${isSel ? "selected" : ""}" data-quick="${code}" type="button">
+            <span class="quick-chip-top"><span>${c.flag} ${c.code}</span><span>${c.name}</span></span>
+            <span class="quick-chip-val">${formatMoney(val, code)}</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    async function fetchRates(manual = false) {
+      const icon = $("refreshIcon");
+      icon.classList.add("spin");
+      try {
+        const res = await fetch("https://open.er-api.com/v6/latest/USD", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        if (data && data.result === "success" && data.rates) {
+          state.rates = { ...FALLBACK_RATES, ...data.rates };
+          state.updatedAt = Date.now();
+          state.live = true;
+          saveState();
+          render();
+          if (manual) showToast("已更新最新汇率");
+        }
+      } catch (_) {
+        if (manual) showToast("网络不可用，当前使用缓存汇率");
+      } finally {
+        icon.classList.remove("spin");
+      }
+    }
+
+    function handleKey(k) {
+      if (k === "C") {
+        state.expr = "0";
+      } else if (k === "BACK") {
+        state.expr = state.expr.length <= 1 ? "0" : state.expr.slice(0, -1);
+      } else if (k === "=") {
+        const v = evalExpr(state.expr);
+        state.expr = String(Math.round(v * 10000) / 10000);
+      } else if (["+", "-", "*", "/"].includes(k)) {
+        if (/[+\-*/]$/.test(state.expr)) {
+          state.expr = state.expr.slice(0, -1) + k;
+        } else {
+          state.expr += k;
+        }
+      } else if (k === ".") {
+        const seg = state.expr.split(/[+\-*/]/).pop();
+        if (!seg.includes(".")) {
+          state.expr += seg === "" ? "0." : ".";
+        }
+      } else {
+        if (state.expr === "0") {
+          state.expr = k === "00" ? "0" : k;
+        } else if (state.expr.length < 18) {
+          state.expr += k;
+        }
+      }
+      render();
+    }
+
+    function openPicker(target) {
+      state.pickerTarget = target;
+      $("sheetTitle").textContent = target === "from" ? "选择原币种" : "选择目标币种";
+      $("searchInput").value = "";
+      renderPickerList("");
+      $("pickerModal").classList.add("open");
+    }
+
+    function closePicker() {
+      $("pickerModal").classList.remove("open");
+      state.pickerTarget = null;
+    }
+
+    function renderPickerList(query) {
+      const q = query.trim().toLowerCase();
+      const current = state.pickerTarget === "from" ? state.from : state.to;
+      const items = CURRENCIES.filter((c) =>
+        !q || c.code.toLowerCase().includes(q) || c.name.includes(q)
+      );
+      $("currList").innerHTML = items.map((c) => {
+        const unit = getRate("USD", c.code);
+        return `
+          <button class="curr-item ${c.code === current ? "current" : ""}" data-pick="${c.code}" type="button">
+            <span class="curr-item-left">
+              <span class="flag">${c.flag}</span>
+              <span>
+                <div class="curr-item-code">${c.code}</div>
+                <div class="curr-item-name">${c.name}</div>
+              </span>
+            </span>
+            <span class="curr-item-rate">1 USD ≈ ${unit >= 100 ? unit.toFixed(1) : unit.toFixed(3)}</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
+    }
+
+    async function copyResult() {
+      const fromText = $("fromAmount").textContent;
+      const toText = $("toAmount").textContent;
+      const text = `${fromText} ${state.from} = ${toText} ${state.to}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("已复制：" + text);
+      } catch (_) {
+        showToast(text);
+      }
+    }
+
+    // Event wiring
+    document.querySelector(".keypad").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-key]");
+      if (btn) handleKey(btn.dataset.key);
+    });
+
+    document.querySelector(".preset-row").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-preset]");
+      if (btn) {
+        state.expr = btn.dataset.preset;
+        render();
+      }
+    });
+
+    $("quickList").addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-quick]");
+      if (chip) {
+        state.to = chip.dataset.quick;
+        saveState();
+        render();
+      }
+    });
+
+    $("swapBtn").addEventListener("click", () => {
+      [state.from, state.to] = [state.to, state.from];
+      saveState();
+      render();
+    });
+
+    $("fromPickerBtn").addEventListener("click", () => openPicker("from"));
+    $("toPickerBtn").addEventListener("click", () => openPicker("to"));
+    $("sheetClose").addEventListener("click", closePicker);
+    $("pickerModal").addEventListener("click", (e) => {
+      if (e.target === $("pickerModal")) closePicker();
+    });
+
+    $("searchInput").addEventListener("input", (e) => renderPickerList(e.target.value));
+    $("currList").addEventListener("click", (e) => {
+      const item = e.target.closest("[data-pick]");
+      if (!item || !state.pickerTarget) return;
+      const code = item.dataset.pick;
+      if (state.pickerTarget === "from") {
+        if (code === state.to) state.to = state.from;
+        state.from = code;
+      } else {
+        if (code === state.from) state.from = state.to;
+        state.to = code;
+      }
+      saveState();
+      render();
+      closePicker();
+    });
+
+    $("copyBtn").addEventListener("click", copyResult);
+    $("toAmountBox").addEventListener("click", copyResult);
+    $("refreshBtn").addEventListener("click", () => fetchRates(true));
+
+    $("themeBtn").addEventListener("click", () => {
+      const root = document.documentElement;
+      const isDark = root.getAttribute("data-theme") === "dark" ||
+        (!root.getAttribute("data-theme") && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      root.setAttribute("data-theme", isDark ? "light" : "dark");
+      saveState();
+    });
+
+    // Keyboard support for desktop / iPad
+    window.addEventListener("keydown", (e) => {
+      if ($("pickerModal").classList.contains("open")) {
+        if (e.key === "Escape") closePicker();
+        return;
+      }
+      if (/^[0-9.]$/.test(e.key)) handleKey(e.key);
+      else if (["+", "-", "*", "/"].includes(e.key)) handleKey(e.key);
+      else if (e.key === "Enter" || e.key === "=") handleKey("=");
+      else if (e.key === "Backspace") handleKey("BACK");
+      else if (e.key === "Escape") handleKey("C");
+    });
+
+    // Show Safari Add-to-Home-Screen hint only on iOS Safari non-standalone
+    const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent);
+    const isStandalone = window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+    if (isIOS && !isStandalone && !localStorage.getItem("fx_install_dismissed")) {
+      $("installTip").style.display = "flex";
+    }
+    $("installClose").addEventListener("click", () => {
+      $("installTip").style.display = "none";
+      localStorage.setItem("fx_install_dismissed", "1");
+    });
+
+    loadSaved();
+    render();
+    fetchRates(false);
+  </script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "货币转换器",
+  "short_name": "货币转换器",
+  "description": "轻量级 iPhone 实时汇率换算小工具，支持多币种互转、计算器与离线缓存",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6f7f5",
+  "theme_color": "#0d7c66",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
