@@ -798,12 +798,47 @@
     const QUICK_POOL = ["CNY", "USD", "JPY", "HKD", "EUR", "GBP", "KRW", "TWD"];
     const STORAGE_KEY = "fx_ios_tool_v1";
 
+    const RATE_SOURCES = [
+      {
+        name: "CDN",
+        url: "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json",
+        parse(data) {
+          if (!data || !data.usd) return null;
+          const out = { USD: 1 };
+          for (const [k, v] of Object.entries(data.usd)) {
+            if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+              out[k.toUpperCase()] = v;
+            }
+          }
+          return out.CNY && out.EUR ? out : null;
+        }
+      },
+      {
+        name: "ER-API",
+        url: "https://open.er-api.com/v6/latest/USD",
+        parse(data) {
+          if (!data || data.result !== "success" || !data.rates) return null;
+          return data.rates.CNY && data.rates.EUR ? data.rates : null;
+        }
+      },
+      {
+        name: "ECB",
+        url: "https://api.frankfurter.dev/v1/latest?base=USD",
+        parse(data) {
+          if (!data || !data.rates) return null;
+          const out = { USD: 1, ...data.rates };
+          return out.CNY && out.EUR ? out : null;
+        }
+      }
+    ];
+
     const state = {
       from: "USD",
       to: "CNY",
       expr: "100",
       rates: { ...FALLBACK_RATES },
       updatedAt: null,
+      sourceName: "",
       live: false,
       pickerTarget: null
     };
@@ -820,6 +855,7 @@
         if (data.rates && typeof data.rates === "object") {
           state.rates = { ...FALLBACK_RATES, ...data.rates };
           state.updatedAt = data.updatedAt || null;
+          state.sourceName = data.sourceName || "";
           state.live = Boolean(data.updatedAt);
         }
         if (data.theme) {
@@ -835,6 +871,7 @@
           to: state.to,
           rates: state.rates,
           updatedAt: state.updatedAt,
+          sourceName: state.sourceName,
           theme: document.documentElement.getAttribute("data-theme") || ""
         }));
       } catch (_) {}
@@ -910,7 +947,8 @@
         const d = new Date(state.updatedAt);
         const hh = String(d.getHours()).padStart(2, "0");
         const mm = String(d.getMinutes()).padStart(2, "0");
-        statusText.textContent = `实时汇率 · ${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm} 更新`;
+        const srcTag = state.sourceName ? ` · ${state.sourceName}` : "";
+        statusText.textContent = `实时汇率 · ${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}${srcTag}`;
       } else {
         dot.classList.add("offline");
         statusText.textContent = "离线参考汇率 · 点右侧刷新";
@@ -938,24 +976,46 @@
       }).join("");
     }
 
+    async function fetchWithTimeout(url, timeoutMs = 4500) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { cache: "no-store", signal: controller.signal });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    let fetchingRates = false;
     async function fetchRates(manual = false) {
+      if (fetchingRates) return;
+      fetchingRates = true;
       const icon = $("refreshIcon");
       icon.classList.add("spin");
       try {
-        const res = await fetch("https://open.er-api.com/v6/latest/USD", { cache: "no-store" });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        if (data && data.result === "success" && data.rates) {
-          state.rates = { ...FALLBACK_RATES, ...data.rates };
-          state.updatedAt = Date.now();
-          state.live = true;
-          saveState();
-          render();
-          if (manual) showToast("已更新最新汇率");
+        for (const src of RATE_SOURCES) {
+          try {
+            const raw = await fetchWithTimeout(src.url, 4500);
+            const parsed = src.parse(raw);
+            if (parsed) {
+              state.rates = { ...FALLBACK_RATES, ...state.rates, ...parsed };
+              state.updatedAt = Date.now();
+              state.sourceName = src.name;
+              state.live = true;
+              saveState();
+              render();
+              if (manual) showToast(`已更新实时汇率（${src.name}）`);
+              return;
+            }
+          } catch (_) {
+            // Try next fallback source
+          }
         }
-      } catch (_) {
         if (manual) showToast("网络不可用，当前使用缓存汇率");
       } finally {
+        fetchingRates = false;
         icon.classList.remove("spin");
       }
     }
@@ -1138,6 +1198,23 @@
     loadSaved();
     render();
     fetchRates(false);
+
+    // Auto-refresh rates when returning to foreground after 30+ minutes or reconnecting
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        if (!state.updatedAt || Date.now() - state.updatedAt > 30 * 60 * 1000) {
+          fetchRates(false);
+        }
+      }
+    });
+    window.addEventListener("online", () => fetchRates(false));
+
+    // Register Service Worker for true offline support on iPhone Home Screen
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
